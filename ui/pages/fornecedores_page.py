@@ -36,8 +36,8 @@ class EditorDelegate(QStyledItemDelegate):
         return QSize(base.width(), max(base.height(), 32))
 
     def createEditor(self, parent, option, index):
-        # Bloqueia edição se não estiver em modo edição
-        if not self._edit_mode_getter():
+        # Observação continua editável mesmo fora do modo edição.
+        if not self._edit_mode_getter() and index.column() != FornecedoresPage.COLUNA_OBSERVACAO:
             return None
         editor = super().createEditor(parent, option, index)
         try:
@@ -66,6 +66,7 @@ def _caminho_json():
 class FornecedoresPage(QWidget):
     COLUNAS = ["Índice", "Fornecedor", "Email", "Telefone", "DUNS", "Observação"]
     CHAVES = ["indice", "fornecedor", "email", "telefone", "duns", "observacao"]
+    COLUNA_OBSERVACAO = CHAVES.index("observacao")
 
     def __init__(self):
         super().__init__()
@@ -280,8 +281,8 @@ class FornecedoresPage(QWidget):
                     cell.setFlags(cell.flags() & ~Qt.ItemFlag.ItemIsEditable)
                     cell.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 else:
-                    # Só editável em modo edição
-                    if self._edit_mode:
+                    # Observação também pode ser editada fora do modo edição
+                    if self._edit_mode or chave == "observacao":
                         cell.setFlags(cell.flags() | Qt.ItemFlag.ItemIsEditable)
                     else:
                         cell.setFlags(cell.flags() & ~Qt.ItemFlag.ItemIsEditable)
@@ -339,7 +340,7 @@ class FornecedoresPage(QWidget):
                 if col == 0:
                     cell.setFlags(cell.flags() & ~Qt.ItemFlag.ItemIsEditable)
                 else:
-                    if self._edit_mode:
+                    if self._edit_mode or col == self.COLUNA_OBSERVACAO:
                         cell.setFlags(cell.flags() | Qt.ItemFlag.ItemIsEditable)
                     else:
                         cell.setFlags(cell.flags() & ~Qt.ItemFlag.ItemIsEditable)
@@ -531,8 +532,8 @@ class FornecedoresPage(QWidget):
         return True, ""
 
     def _item_modificado(self, item):
-        # Bloqueia qualquer alteração fora do modo edição
-        if not self._edit_mode:
+        # Mantém as outras colunas bloqueadas fora do modo edição
+        if not self._edit_mode and item.column() != self.COLUNA_OBSERVACAO:
             self.tabela.blockSignals(True)
             # desfaz a alteração visual
             c0_tmp = self.tabela.item(item.row(), 0)

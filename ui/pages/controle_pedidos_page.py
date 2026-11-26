@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QPushButton, QTableWidget, QTableWidgetItem, QHeaderView,
     QAbstractItemView, QStyledItemDelegate, QMenu, QInputDialog,
     QDialog, QDialogButtonBox, QComboBox, QPlainTextEdit, QStyle,
+    QFileDialog, QMessageBox,
 )
 from PySide6.QtCore import Qt, QSize, QTimer, QPoint, QRect
 from PySide6.QtGui import QColor, QBrush, QPainter, QPalette, QCursor, QShortcut, QKeySequence, QPen
@@ -402,7 +403,15 @@ class ControlePedidosPage(QWidget):
         self.btn_editar.clicked.connect(self._toggle_edicao)
         linha_top.addWidget(self.btn_editar)
 
-
+        self.btn_exportar_excel = QPushButton(
+            qtawesome.icon("fa6s.file-excel", color="#16a34a"), ""
+        )
+        self.btn_exportar_excel.setObjectName("btnGhost")
+        self.btn_exportar_excel.setFixedSize(34, 34)
+        self.btn_exportar_excel.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_exportar_excel.setToolTip("Exportar tabela visível para Excel")
+        self.btn_exportar_excel.clicked.connect(self._exportar_excel)
+        linha_top.addWidget(self.btn_exportar_excel)
 
         linha_top.addStretch()
 
@@ -525,6 +534,71 @@ class ControlePedidosPage(QWidget):
                 item_cell = self.tabela.item(row, col)
                 if item_cell:
                     QApplication.clipboard().setText(item_cell.text())
+
+    def _exportar_excel(self):
+        linhas = []
+        for row in range(self.tabela.rowCount()):
+            celula_data = self.tabela.item(row, 0)
+            origem = celula_data.data(Qt.ItemDataRole.UserRole) if celula_data else None
+            if not isinstance(origem, int) or (origem < 0 and origem != -1):
+                continue
+
+            valores = [
+                self.tabela.item(row, col).text() if self.tabela.item(row, col) else ""
+                for col in range(len(self.COLUNAS))
+            ]
+            fornecedor = valores[1]
+            if origem == -1:
+                status = "Entregue"
+                cor = ""
+            else:
+                registro = self.dados[origem]
+                status = str(registro.get("status", ""))
+                cor = str(registro.get("cor", ""))
+            valores[5] = cor or status
+            valores[6] = self._obter_email_fornecedor(fornecedor)
+            linhas.append(valores)
+
+        if not linhas:
+            QMessageBox.information(self, "Exportar para Excel", "Não há pedidos visíveis para exportar.")
+            return
+
+        caminho, _ = QFileDialog.getSaveFileName(
+            self,
+            "Exportar tabela visível para Excel",
+            "ControlePedidos.xlsx",
+            "Arquivo Excel (*.xlsx)",
+        )
+        if not caminho:
+            return
+        if not caminho.lower().endswith(".xlsx"):
+            caminho += ".xlsx"
+
+        from openpyxl import Workbook
+        from openpyxl.styles import Font
+
+        workbook = Workbook()
+        planilha = workbook.active
+        planilha.title = "Controle de Pedidos"
+        planilha.append(self.COLUNAS)
+        for celula in planilha[1]:
+            celula.font = Font(bold=True)
+        for valores in linhas:
+            planilha.append(valores)
+        planilha.freeze_panes = "A2"
+        planilha.auto_filter.ref = planilha.dimensions
+
+        try:
+            workbook.save(caminho)
+        except OSError as erro:
+            QMessageBox.critical(
+                self,
+                "Erro ao exportar",
+                f"Não foi possível salvar o arquivo:\n{erro}",
+            )
+            return
+
+        QMessageBox.information(self, "Exportar para Excel", "Tabela exportada com sucesso.")
 
     def _carregar_dados(self):
         try:
