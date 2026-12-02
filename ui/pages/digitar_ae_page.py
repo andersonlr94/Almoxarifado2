@@ -924,7 +924,7 @@ class IdentificacaoDialog(QDialog):
     def _setup_ui(self):
         from PySide6.QtPrintSupport import QPrintPreviewWidget, QPrinter, QPrinterInfo
         from PySide6.QtWidgets import QVBoxLayout, QHBoxLayout, QLineEdit, QLabel, QPushButton, QWidget, QComboBox
-        from PySide6.QtGui import QPageSize, QPageLayout
+        from PySide6.QtGui import QPageSize, QPageLayout, QIntValidator
         from PySide6.QtCore import QMarginsF, Qt
 
         self.setStyleSheet("QDialog { background-color: #f8fafc; }")
@@ -1005,7 +1005,7 @@ class IdentificacaoDialog(QDialog):
         label_destino = QLabel("ENVIO PARA")
         label_destino.setStyleSheet(estilo_label)
         self.campo_destino = QLineEdit()
-        self.campo_destino.setPlaceholderText("Ex: PINHAL")
+        self.campo_destino.setPlaceholderText("Destino")
         self.campo_destino.setStyleSheet(estilo_campo)
         self.campo_destino.textChanged.connect(self._atualizar_preview)
         layout_destino.addWidget(label_destino)
@@ -1020,6 +1020,9 @@ class IdentificacaoDialog(QDialog):
         self.campo_ac = QLineEdit()
         self.campo_ac.setPlaceholderText("Nome ou Setor")
         self.campo_ac.setStyleSheet(estilo_campo)
+        self.campo_ac.textEdited.connect(
+            lambda texto: self._converter_para_maiusculas(self.campo_ac, texto)
+        )
         self.campo_ac.textChanged.connect(self._atualizar_preview)
         layout_ac.addWidget(label_ac)
         layout_ac.addWidget(self.campo_ac)
@@ -1033,6 +1036,9 @@ class IdentificacaoDialog(QDialog):
         self.campo_nf = QLineEdit()
         self.campo_nf.setPlaceholderText("Nº da Nota")
         self.campo_nf.setStyleSheet(estilo_campo)
+        self.campo_nf.textEdited.connect(
+            lambda texto: self._converter_para_maiusculas(self.campo_nf, texto)
+        )
         self.campo_nf.textChanged.connect(self._atualizar_preview)
         layout_nf.addWidget(label_nf)
         layout_nf.addWidget(self.campo_nf)
@@ -1058,7 +1064,7 @@ class IdentificacaoDialog(QDialog):
         self.combo_impressora.addItems(impressoras)
         
         import config
-        impressora_salva = config.obter_impressora_padrao()
+        impressora_salva = config.obter_impressora_identificacao()
         if impressora_salva and impressora_salva in impressoras:
             self.combo_impressora.setCurrentText(impressora_salva)
         else:
@@ -1067,7 +1073,7 @@ class IdentificacaoDialog(QDialog):
                 self.combo_impressora.setCurrentText(impressora_padrao)
                 
         self.combo_impressora.currentIndexChanged.connect(
-            lambda: config.definir_impressora_padrao(self.combo_impressora.currentText())
+            lambda: config.definir_impressora_identificacao(self.combo_impressora.currentText())
         )
             
         layout_impressora.addWidget(label_impressora)
@@ -1120,11 +1126,11 @@ class IdentificacaoDialog(QDialog):
         layout_tamanho.addLayout(tamanho_layout)
         campos_layout.addLayout(layout_tamanho)
 
-        # Quantidade de Cópias
+        # Quantidade de volumes
         layout_qtd = QHBoxLayout()
         layout_qtd.setSpacing(10)
         
-        label_qtd = QLabel("QTDE")
+        label_qtd = QLabel("QTDE VOLUME")
         label_qtd.setStyleSheet(estilo_label)
         
         btn_layout_setas = QVBoxLayout()
@@ -1155,6 +1161,8 @@ class IdentificacaoDialog(QDialog):
         self.campo_qtd.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.campo_qtd.setStyleSheet(estilo_campo)
         self.campo_qtd.setFixedWidth(60)
+        self.campo_qtd.setValidator(QIntValidator(1, 999, self))
+        self.campo_qtd.textChanged.connect(self._atualizar_preview)
         
         def increment_qtd():
             try: val = int(self.campo_qtd.text())
@@ -1247,17 +1255,30 @@ class IdentificacaoDialog(QDialog):
         if hasattr(self, 'preview_widget'):
             self.preview_widget.updatePreview()
 
+    def _converter_para_maiusculas(self, campo, texto):
+        texto_maiusculo = texto.upper()
+        if texto != texto_maiusculo:
+            posicao_cursor = len(texto[:campo.cursorPosition()].upper())
+            campo.setText(texto_maiusculo)
+            campo.setCursorPosition(posicao_cursor)
+
     def _desenhar_impressao(self, printer):
         """Função unificada que desenha tanto na tela (preview) quanto na impressora real."""
-        from PySide6.QtGui import QPainter, QFont, QPen, QColor
-        from PySide6.QtCore import Qt, QRectF
+        from PySide6.QtGui import QPainter
+        from PySide6.QtCore import QRectF
         from PySide6.QtPrintSupport import QPrinter
 
         painter = QPainter(printer)
-        
+        if not painter.isActive():
+            raise RuntimeError("Não foi possível iniciar a impressão.")
+
+        try:
+            total_volumes = int(self.campo_qtd.text())
+        except ValueError:
+            total_volumes = 1
+
         # O (0,0) do QPainter no QPrinter começa na margem imprimível (pageRect).
         page_rect = printer.pageRect(QPrinter.Unit.DevicePixel)
-        
         width = page_rect.width()
         height = page_rect.height()
 
@@ -1278,6 +1299,18 @@ class IdentificacaoDialog(QDialog):
             width - 2 * margem_x, 
             height - 2 * margem_y
         )
+
+        for volume in range(1, total_volumes + 1):
+            self._desenhar_pagina_identificacao(painter, content_rect, volume, total_volumes)
+            if volume < total_volumes and not printer.newPage():
+                painter.end()
+                raise RuntimeError("Não foi possível criar uma nova página para o próximo volume.")
+
+        painter.end()
+
+    def _desenhar_pagina_identificacao(self, painter, content_rect, volume, total_volumes):
+        from PySide6.QtGui import QFont, QPen, QColor
+        from PySide6.QtCore import Qt, QRectF
 
         # Desenhar quadro da folha
         pen_width = int(content_rect.width() * 0.003)
@@ -1301,9 +1334,7 @@ class IdentificacaoDialog(QDialog):
 
         # Seção 1: Envio para Pinhal / Destino
         destino = self.campo_destino.text().strip().upper() if hasattr(self, 'campo_destino') else ""
-        if not destino:
-            destino = "PINHAL"
-        texto_destino = f"ENVIO PARA {destino}"
+        texto_destino = f"ENVIO PARA {destino}" if destino else "ENVIO PARA"
 
         painter.setFont(font_texto)
         painter.setPen(QColor("#1e1b4b"))
@@ -1319,9 +1350,21 @@ class IdentificacaoDialog(QDialog):
         nf_text = self.campo_nf.text().strip() if hasattr(self, 'campo_nf') else ""
         texto_nf = f"NF: {nf_text}" if nf_text else "NF:"
         rect_secao_3 = QRectF(content_rect.left(), content_rect.top() + 2 * third_height, content_rect.width(), third_height)
-        painter.drawText(rect_secao_3, Qt.AlignmentFlag.AlignCenter, texto_nf)
+        rect_nf = QRectF(rect_secao_3.left(), rect_secao_3.top(), rect_secao_3.width(), rect_secao_3.height() * 0.68)
+        painter.drawText(rect_nf, Qt.AlignmentFlag.AlignCenter, texto_nf)
 
-        painter.end()
+        fonte_volume = QFont("Arial")
+        fonte_volume.setBold(True)
+        fonte_volume.setPixelSize(max(1, int(ref_size * 0.045)))
+        painter.setFont(fonte_volume)
+        texto_volume = f"Vol. {volume}/{total_volumes}"
+        rect_volume = QRectF(
+            rect_secao_3.left(),
+            rect_secao_3.top() + rect_secao_3.height() * 0.68,
+            rect_secao_3.width(),
+            rect_secao_3.height() * 0.32,
+        )
+        painter.drawText(rect_volume, Qt.AlignmentFlag.AlignCenter, texto_volume)
 
     def _imprimir(self):
         from PySide6.QtWidgets import QMessageBox
@@ -1330,12 +1373,14 @@ class IdentificacaoDialog(QDialog):
         if nome_impressora:
             self.printer.setPrinterName(nome_impressora)
 
-        if hasattr(self, 'campo_qtd'):
-            try:
-                qtd = int(self.campo_qtd.text())
-            except:
-                qtd = 1
-            self.printer.setCopyCount(qtd)
+        try:
+            qtd = int(self.campo_qtd.text())
+        except ValueError:
+            QMessageBox.warning(self, "Aviso", "Informe uma quantidade de volumes válida.")
+            return
+        if qtd < 1 or qtd > 999:
+            QMessageBox.warning(self, "Aviso", "A quantidade de volumes deve estar entre 1 e 999.")
+            return
 
         try:
             self._desenhar_impressao(self.printer)

@@ -67,6 +67,17 @@ def definir_impressora_padrao(nome):
     _salvar(dados)
 
 
+def obter_impressora_identificacao():
+    dados = _carregar()
+    return dados.get("impressora_identificacao", "")
+
+
+def definir_impressora_identificacao(nome):
+    dados = _carregar()
+    dados["impressora_identificacao"] = nome
+    _salvar(dados)
+
+
 def obter_caminho_material_holders():
     dados = _carregar()
     caminho = dados.get("caminho_material_holders", "")
