@@ -13,10 +13,11 @@ from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
     QPushButton, QTableWidget, QTableWidgetItem, QHeaderView,
     QAbstractItemView, QStyledItemDelegate, QStyleOptionViewItem,
-    QStyle,
+    QStyle, QComboBox, QDateEdit,
 )
-from PySide6.QtCore import Qt, QSize, QRect, Signal, QMimeData, QPropertyAnimation, QEasingCurve, Property
+from PySide6.QtCore import Qt, QSize, QRect, Signal, QMimeData, QPropertyAnimation, QEasingCurve, Property, QDate, QSignalBlocker
 from PySide6.QtGui import QPainter, QMouseEvent, QGuiApplication, QColor, QBrush, QPalette, QDrag, QKeySequence
+from datetime import datetime, timedelta
 
 
 class TabelaReordenavel(QTableWidget):
@@ -144,6 +145,40 @@ class PainelLateral(QWidget):
         self.grafico_titulo.setContentsMargins(0, 12, 0, 8)
         layout.addWidget(self.grafico_titulo)
 
+        self.filtros_grafico = QWidget()
+        filtros_layout = QVBoxLayout(self.filtros_grafico)
+        filtros_layout.setContentsMargins(8, 0, 8, 0)
+        filtros_layout.setSpacing(6)
+
+        periodo_layout = QHBoxLayout()
+        periodo_layout.setSpacing(6)
+        periodo_layout.addWidget(QLabel("De"))
+        self.data_inicio = QDateEdit()
+        self.data_inicio.setCalendarPopup(True)
+        self.data_inicio.setDisplayFormat("dd/MM/yyyy")
+        self.data_inicio.setToolTip("Data inicial do gráfico")
+        periodo_layout.addWidget(self.data_inicio, 1)
+        periodo_layout.addWidget(QLabel("Até"))
+        self.data_fim = QDateEdit()
+        self.data_fim.setCalendarPopup(True)
+        self.data_fim.setDisplayFormat("dd/MM/yyyy")
+        self.data_fim.setToolTip("Data final do gráfico")
+        periodo_layout.addWidget(self.data_fim, 1)
+        filtros_layout.addLayout(periodo_layout)
+
+        self.agrupar_por = QComboBox()
+        self.agrupar_por.addItem("Diário", "dia")
+        self.agrupar_por.addItem("Semanal (média)", "semana")
+        self.agrupar_por.addItem("Mensal (média)", "mes")
+        self.agrupar_por.setToolTip("Frequência de exibição dos dados")
+        filtros_layout.addWidget(self.agrupar_por)
+        layout.addWidget(self.filtros_grafico)
+        self.filtros_grafico.hide()
+        self.data_inicio.dateChanged.connect(self._periodo_alterado)
+        self.data_fim.dateChanged.connect(self._periodo_alterado)
+        self.agrupar_por.currentIndexChanged.connect(self.atualizar_grafico)
+        self._periodo_inicializado = False
+
         self.figure = Figure(figsize=(3, 4), facecolor="none")
         self.figure.subplots_adjust(left=0.08, right=0.97, top=0.96, bottom=0.14)
         self.canvas = FigureCanvas(self.figure)
@@ -160,22 +195,62 @@ class PainelLateral(QWidget):
         for spine in self.ax.spines.values():
             spine.set_visible(False)
         self.ax.tick_params(left=False, labelleft=False, length=0)
+        agrupamento = self.agrupar_por.currentData()
+        titulos = {
+            "dia": "Itens zerados por dia",
+            "semana": "Média semanal de itens zerados",
+            "mes": "Média mensal de itens zerados",
+        }
+        self.grafico_titulo.setText(titulos[agrupamento])
 
         registros = _carregar_historico()
         if not registros:
-            self.ax.tick_params(bottom=False, labelbottom=False)
-            self.ax.text(
-                0.5, 0.5, "Sem dados ainda",
-                transform=self.ax.transAxes,
-                ha="center", va="center",
-                fontsize=12, color="#94a3b8",
-            )
-            self.canvas.draw()
+            self._mostrar_mensagem_grafico("Sem dados ainda")
             return
 
-        datas = [r[0] for r in registros]
-        valores = [r[1] for r in registros]
-        xs = list(range(len(registros)))
+        data_minima = min(data for data, _ in registros)
+        data_maxima = max(data for data, _ in registros)
+        inicio_minimo = QDate(data_minima.year, data_minima.month, data_minima.day)
+        fim_maximo = QDate(data_maxima.year, data_maxima.month, data_maxima.day)
+        bloqueio_inicio = QSignalBlocker(self.data_inicio)
+        bloqueio_fim = QSignalBlocker(self.data_fim)
+        self.data_inicio.setDateRange(inicio_minimo, fim_maximo)
+        self.data_fim.setDateRange(inicio_minimo, fim_maximo)
+        if not self._periodo_inicializado:
+            self.data_inicio.setDate(inicio_minimo)
+            self.data_fim.setDate(fim_maximo)
+            self._periodo_inicializado = True
+        del bloqueio_inicio, bloqueio_fim
+
+        inicio = self.data_inicio.date().toPython()
+        fim = self.data_fim.date().toPython()
+        filtrados = [(data, valor) for data, valor in registros if inicio <= data <= fim]
+        if not filtrados:
+            self._mostrar_mensagem_grafico("Sem dados no período")
+            return
+
+        grupos = {}
+        for data, valor in filtrados:
+            if agrupamento == "semana":
+                chave = (data.isocalendar().year, data.isocalendar().week)
+                rotulo = (data - timedelta(days=data.weekday())).strftime("%d/%m/%Y")
+            elif agrupamento == "mes":
+                chave = (data.year, data.month)
+                rotulo = data.strftime("%m/%Y")
+            else:
+                chave = data
+                rotulo = data.strftime("%d/%m/%Y")
+            if chave not in grupos:
+                grupos[chave] = [rotulo, []]
+            grupos[chave][1].append(valor)
+
+        dados_grafico = []
+        for _, (rotulo, valores_grupo) in sorted(grupos.items()):
+            valor = sum(valores_grupo) / len(valores_grupo)
+            dados_grafico.append((rotulo, valor))
+        datas = [dado[0] for dado in dados_grafico]
+        valores = [dado[1] for dado in dados_grafico]
+        xs = list(range(len(dados_grafico)))
 
         self.ax.plot(
             xs, valores,
@@ -185,22 +260,52 @@ class PainelLateral(QWidget):
         )
         self.ax.fill_between(xs, valores, color="#6366f1", alpha=0.12, zorder=2)
 
-        for x, v in zip(xs, valores):
-            self.ax.annotate(
-                str(v), (x, v),
-                textcoords="offset points", xytext=(0, 9),
-                ha="center", va="bottom",
-                fontsize=8, fontweight="bold", color="#1e1b4b",
-            )
+        if len(xs) <= 12:
+            for x, v in zip(xs, valores):
+                self.ax.annotate(
+                    f"{v:.1f}" if agrupamento != "dia" else str(int(v)),
+                    (x, v),
+                    textcoords="offset points", xytext=(0, 9),
+                    ha="center", va="bottom",
+                    fontsize=8, fontweight="bold", color="#1e1b4b",
+                )
 
-        self.ax.set_xticks(xs)
-        self.ax.set_xticklabels(datas, rotation=45, ha="right", fontsize=8, color="#94a3b8")
+        passo = max(1, (len(xs) + 7) // 8)
+        indices_rotulo = sorted(set(range(0, len(xs), passo)) | {len(xs) - 1})
+        self.ax.set_xticks(indices_rotulo)
+        self.ax.set_xticklabels(
+            [datas[indice] for indice in indices_rotulo],
+            rotation=45, ha="right", fontsize=8, color="#94a3b8",
+        )
         self.ax.tick_params(axis="x", pad=6)
         self.ax.grid(axis="y", color="#e5e7eb", linewidth=0.8, alpha=0.7)
         self.ax.set_axisbelow(True)
         self.ax.set_ylim(0, max(valores) * 1.25 + 1)
 
         self.canvas.draw()
+
+    def _mostrar_mensagem_grafico(self, mensagem):
+        self.ax.tick_params(bottom=False, labelbottom=False)
+        self.ax.text(
+            0.5, 0.5, mensagem,
+            transform=self.ax.transAxes,
+            ha="center", va="center",
+            fontsize=12, color="#94a3b8",
+        )
+        self.canvas.draw()
+
+    def _periodo_alterado(self):
+        inicio = self.data_inicio.date()
+        fim = self.data_fim.date()
+        if inicio > fim:
+            if self.sender() is self.data_inicio:
+                bloqueio = QSignalBlocker(self.data_fim)
+                self.data_fim.setDate(inicio)
+            else:
+                bloqueio = QSignalBlocker(self.data_inicio)
+                self.data_inicio.setDate(fim)
+            del bloqueio
+        self.atualizar_grafico()
 
     def _obter_largura(self):
         return self._largura
@@ -224,6 +329,7 @@ class PainelLateral(QWidget):
         self._anim.setEndValue(alvo)
         self._anim.start()
         self._expandido = True
+        self.filtros_grafico.show()
         self.btn_toggle.setText("-")
         self.btn_toggle.setToolTip("Recolher painel")
 
@@ -233,6 +339,7 @@ class PainelLateral(QWidget):
         self._anim.setEndValue(self.LARGURA_MINIMA)
         self._anim.start()
         self._expandido = False
+        self.filtros_grafico.hide()
         self.btn_toggle.setText("+")
         self.btn_toggle.setToolTip("Expandir painel")
 
@@ -282,7 +389,7 @@ def _carregar_historico():
                     continue
                 data, valor = linha.split(" - ", 1)
                 try:
-                    registros.append((data, int(valor)))
+                    registros.append((datetime.strptime(data, "%d/%m/%Y").date(), int(valor)))
                 except ValueError:
                     continue
     except OSError:
@@ -479,6 +586,8 @@ class ItensZeroPage(QWidget):
         except (FileNotFoundError, json.JSONDecodeError):
             self.dados = []
         self._popular_tabela()
+        if hasattr(self, "painel_lateral"):
+            self.painel_lateral.atualizar_grafico()
 
     def _aplicar_filtro(self):
         self._popular_tabela()
