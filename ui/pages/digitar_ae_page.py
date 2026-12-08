@@ -51,9 +51,17 @@ def _caminho_classificacao_fiscal_json():
     base = config.obter_caminho_jsons()
     if not base:
         return ""
-    pasta = os.path.normpath(os.path.join(base, "Almox", "aeAnotacoes"))
+    pasta = os.path.normpath(os.path.join(base, "Almox", "aeAnotacoes", "ClassificacaoFiscal"))
     os.makedirs(pasta, exist_ok=True)
     return os.path.join(pasta, "ClassificacaoFiscal.json")
+
+
+def _caminho_classificacao_fiscal_legado():
+    import config
+    base = config.obter_caminho_jsons()
+    if not base:
+        return ""
+    return os.path.normpath(os.path.join(base, "Almox", "aeAnotacoes", "ClassificacaoFiscal.json"))
 
 
 def _parse_br_number(texto):
@@ -873,8 +881,12 @@ class DigitarAEPage(QWidget):
         try:
             for nome in sorted(os.listdir(pasta), reverse=True):
                 if nome.endswith(".json"):
+                    data = nome[:-5]
+                    try:
+                        datetime.strptime(data, "%d-%m-%Y")
+                    except ValueError:
+                        continue
                     caminho = os.path.join(pasta, nome)
-                    data = nome.replace(".json", "")
                     self.combo_abrir_anotacao.addItem(data, caminho)
         except FileNotFoundError:
             pass
@@ -1490,12 +1502,40 @@ class ClassificacaoFiscalDialog(QDialog):
         caminho = self._caminho_json()
         if not caminho:
             return
+
+        caminho_legado = _caminho_classificacao_fiscal_legado()
+        caminho_dados = caminho
+        if not os.path.exists(caminho) and caminho_legado and os.path.exists(caminho_legado):
+            caminho_dados = caminho_legado
+
         self.tabela.setRowCount(0)
         try:
-            with open(caminho, "r", encoding="utf-8") as f:
+            with open(caminho_dados, "r", encoding="utf-8") as f:
                 itens = json.load(f)
-        except (FileNotFoundError, json.JSONDecodeError):
+        except FileNotFoundError:
             itens = []
+        except (json.JSONDecodeError, OSError) as exc:
+            QMessageBox.warning(
+                self,
+                "Erro ao carregar classificação fiscal",
+                f"Não foi possível ler o arquivo de classificação fiscal: {exc}",
+            )
+            itens = []
+
+        if not isinstance(itens, list) or any(not isinstance(item, dict) for item in itens):
+            if caminho_dados == caminho_legado:
+                mensagem = (
+                    "O arquivo antigo de classificação fiscal contém outro formato e foi preservado. "
+                    "O cadastro será aberto vazio."
+                )
+            else:
+                mensagem = "O arquivo de classificação fiscal tem um formato inválido."
+            QMessageBox.warning(self, "Formato inválido", mensagem)
+            itens = []
+        elif caminho_dados == caminho_legado:
+            with open(caminho, "w", encoding="utf-8") as f:
+                json.dump(itens, f, ensure_ascii=False, indent=2)
+
         for item in sorted(itens, key=lambda x: x.get("item", "").upper()):
             row = self.tabela.rowCount()
             self.tabela.insertRow(row)
