@@ -17,7 +17,7 @@ from ui.pages.controle_pedidos_page import ControlePedidosPage
 from ui.pages.settings_page import SettingsPage
 from ui.pages.fornecedores_page import FornecedoresPage
 from ui.pages.pedidos_pendentes_page import PedidosPendentesPage
-from ui.pages.follow_up_page import FollowUpPage
+from ui.pages.follow_up_page import FollowUpPage, FollowUpConfigPage
 from ui.pages.acuracidade_page import AcuracidadePage
 from ui.pages.fresh_start_page import FreshStartPage
 from ui.pages.lembretes_page import LembretesPage
@@ -702,6 +702,7 @@ class MainWindow(QMainWindow):
             ("controle_pedidos",      ControlePedidosPage),
             ("pedidos_pendentes",     PedidosPendentesPage),
             ("follow_up",             FollowUpPage),
+            ("follow_up_config",      FollowUpConfigPage),
             ("programacao_agulhas",   ProgramacaoAgulhasPage),
             ("fresh_start",           FreshStartPage),
             ("lembretes",             LembretesPage),

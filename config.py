@@ -92,6 +92,26 @@ def definir_caminho_material_holders(caminho):
     _salvar(dados)
 
 
+def obter_config_follow_up():
+    dados = _carregar()
+    config = dados.get("config_follow_up", {})
+    return {
+        "15_dias": config.get("15_dias", []),
+        "30_dias": config.get("30_dias", []),
+        "sem_previsao": config.get("sem_previsao", []),
+    }
+
+
+def definir_config_follow_up(config):
+    dados = _carregar()
+    dados["config_follow_up"] = {
+        "15_dias": config.get("15_dias", []),
+        "30_dias": config.get("30_dias", []),
+        "sem_previsao": config.get("sem_previsao", []),
+    }
+    _salvar(dados)
+
+
 # ── Auto-login (Entrar diretamente) ─────────────────────────────────────
 def obter_auto_login():
     """Retorna (usuario, token_hash) se auto-login ativo, senão (None, None)."""

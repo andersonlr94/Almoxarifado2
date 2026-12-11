@@ -4,13 +4,39 @@ import os
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
     QPushButton, QTableWidget, QTableWidgetItem, QHeaderView,
-    QAbstractItemView, QStyledItemDelegate, QMessageBox, QCompleter, QFileDialog
+    QAbstractItemView, QStyledItemDelegate, QMessageBox, QCompleter, QFileDialog,
+    QGroupBox, QListWidget
 )
 from PySide6.QtCore import Qt, QSize
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QGuiApplication, QColor, QBrush
+import qtawesome
 
 
 class EditorDelegate(QStyledItemDelegate):
+    def paint(self, painter, option, index):
+        background = index.data(Qt.ItemDataRole.BackgroundRole)
+        if isinstance(background, QBrush):
+            painter.save()
+            painter.fillRect(option.rect, background)
+
+            foreground = index.data(Qt.ItemDataRole.ForegroundRole)
+            if isinstance(foreground, QBrush):
+                painter.setPen(foreground.color())
+            else:
+                painter.setPen(option.palette.text().color())
+
+            texto = str(index.data(Qt.ItemDataRole.DisplayRole) or "")
+            texto_rect = option.rect.adjusted(4, 0, -4, 0)
+            painter.drawText(
+                texto_rect,
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                texto,
+            )
+            painter.restore()
+            return
+
+        super().paint(painter, option, index)
+
     def sizeHint(self, option, index):
         base = super().sizeHint(option, index)
         return QSize(base.width(), max(base.height(), 34))
@@ -31,9 +57,154 @@ def _caminho_json():
     return os.path.normpath(os.path.join(base, "Almox", "ControlePedidos", "FollowUp", "FollowUp.json"))
 
 
+def _caminho_fornecedores_json():
+    import config
+    base = config.obter_caminho_jsons()
+    if not base:
+        return ""
+    return os.path.normpath(os.path.join(base, "Almox", "Fornecedores", "fornecedores.json"))
+
+
+class FollowUpConfigPage(QWidget):
+    def __init__(self):
+        super().__init__()
+        self._carregando = False
+        self._setup_ui()
+        self._carregar_fornecedores()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._carregar_fornecedores()
+
+    def _setup_ui(self):
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 20, 20, 20)
+        layout.setSpacing(16)
+
+        titulo = QLabel("Configurações do Follow-up")
+        titulo.setObjectName("pageTitle")
+        layout.addWidget(titulo)
+
+        btn_voltar = QPushButton("Voltar ao Follow-up")
+        btn_voltar.setFixedHeight(34)
+        btn_voltar.clicked.connect(self._voltar)
+        layout.addWidget(btn_voltar)
+
+        listas_layout = QHBoxLayout()
+        listas_layout.setSpacing(12)
+
+        self.lista_15_dias = self._criar_lista("15 dias")
+        self.lista_30_dias = self._criar_lista("30 dias")
+        self.lista_sem_previsao = self._criar_lista("Sem previsão")
+
+        listas_layout.addWidget(self.lista_15_dias)
+        listas_layout.addWidget(self.lista_30_dias)
+        listas_layout.addWidget(self.lista_sem_previsao)
+        layout.addLayout(listas_layout)
+
+        btn_salvar = QPushButton("Salvar")
+        btn_salvar.setFixedHeight(34)
+        btn_salvar.clicked.connect(self._salvar)
+        layout.addWidget(btn_salvar)
+
+    def _criar_lista(self, titulo):
+        grupo = QGroupBox(titulo)
+        layout = QVBoxLayout(grupo)
+        layout.setContentsMargins(8, 8, 8, 8)
+
+        lista = QListWidget()
+        lista.setAlternatingRowColors(True)
+        lista.setDragEnabled(True)
+        lista.setAcceptDrops(True)
+        lista.setDragDropMode(QAbstractItemView.DragDropMode.DragDrop)
+        lista.setDefaultDropAction(Qt.DropAction.MoveAction)
+        lista.model().rowsInserted.connect(self._salvar_automaticamente)
+        lista.model().rowsRemoved.connect(self._salvar_automaticamente)
+        lista.model().rowsMoved.connect(self._salvar_automaticamente)
+        layout.addWidget(lista)
+
+        grupo.lista = lista
+        return grupo
+
+    def _carregar_fornecedores(self):
+        self._carregando = True
+        self.lista_15_dias.lista.clear()
+        self.lista_30_dias.lista.clear()
+        self.lista_sem_previsao.lista.clear()
+        caminho = _caminho_fornecedores_json()
+        if not caminho or not os.path.isfile(caminho):
+            self._carregando = False
+            return
+
+        try:
+            with open(caminho, "r", encoding="utf-8") as f:
+                dados = json.load(f)
+        except (json.JSONDecodeError, OSError):
+            self._carregando = False
+            return
+
+        nomes = sorted(
+            {
+                str(item.get("fornecedor", "")).strip()
+                for item in dados
+                if str(item.get("fornecedor", "")).strip()
+            },
+            key=str.lower,
+        )
+        self.lista_15_dias.lista.addItems(nomes)
+
+        import config
+        config_follow_up = config.obter_config_follow_up()
+        listas = {
+            "15_dias": self.lista_15_dias.lista,
+            "30_dias": self.lista_30_dias.lista,
+            "sem_previsao": self.lista_sem_previsao.lista,
+        }
+        for categoria, lista in listas.items():
+            for nome in config_follow_up[categoria]:
+                itens = self.lista_15_dias.lista.findItems(nome, Qt.MatchFlag.MatchExactly)
+                if itens:
+                    item = itens[0]
+                    self.lista_15_dias.lista.takeItem(self.lista_15_dias.lista.row(item))
+                    lista.addItem(nome)
+        self._carregando = False
+        self._salvar_silencioso()
+
+    def _salvar(self):
+        self._salvar_silencioso()
+        QMessageBox.information(self, "Sucesso", "Configurações do Follow-up salvas.")
+
+    def _salvar_automaticamente(self, *args):
+        if not self._carregando:
+            self._salvar_silencioso()
+
+    def _salvar_silencioso(self):
+        import config
+        config.definir_config_follow_up({
+            "15_dias": [
+                self.lista_15_dias.lista.item(i).text()
+                for i in range(self.lista_15_dias.lista.count())
+            ],
+            "30_dias": [
+                self.lista_30_dias.lista.item(i).text()
+                for i in range(self.lista_30_dias.lista.count())
+            ],
+            "sem_previsao": [
+                self.lista_sem_previsao.lista.item(i).text()
+                for i in range(self.lista_sem_previsao.lista.count())
+            ],
+        })
+
+    def _voltar(self):
+        self._salvar_silencioso()
+        main_win = self.window()
+        if main_win and hasattr(main_win, "_switch_tab"):
+            main_win._switch_tab("follow_up")
+
+
 class FollowUpPage(QWidget):
     COLUNAS = [
-        "Fornecedor", "N pedido", "DPP", "Kardex", "Código",
+        "Fornecedor", "Data prog", "N pedido", "Data DPP", "DPP", "Kardex", "Código",
         "Qtde programada",
         "Qtde entregue", "Qtde pendente",
     ]
@@ -84,6 +255,14 @@ class FollowUpPage(QWidget):
         self.btn_email.clicked.connect(self._enviar_email)
         linha_top.addWidget(self.btn_email)
 
+        self.btn_config = QPushButton(qtawesome.icon('fa6s.gear', color='#64748b'), "")
+        self.btn_config.setObjectName("btnGhost")
+        self.btn_config.setFixedSize(34, 34)
+        self.btn_config.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_config.setToolTip("Configurações do Follow-up")
+        self.btn_config.clicked.connect(self._abrir_configuracoes)
+        linha_top.addWidget(self.btn_config)
+
         self.label_contador = QLabel("0 itens")
         self.label_contador.setObjectName("statusLabel")
         linha_top.addWidget(self.label_contador)
@@ -112,7 +291,9 @@ class FollowUpPage(QWidget):
             header.setSectionResizeMode(c, QHeaderView.ResizeMode.Interactive)
             nome_col = self.COLUNAS[c]
             if nome_col == "Fornecedor": largura = 180
+            elif nome_col == "Data prog": largura = 90
             elif nome_col == "N pedido": largura = 80
+            elif nome_col == "Data DPP": largura = 90
             elif nome_col == "DPP": largura = 80
             elif nome_col == "Kardex": largura = 150
             elif nome_col == "Código": largura = 180
@@ -130,6 +311,13 @@ class FollowUpPage(QWidget):
         card_layout.addWidget(self.tabela)
 
         layout.addWidget(card)
+
+    def _abrir_configuracoes(self):
+        main_win = self.window()
+        if main_win and hasattr(main_win, "pages"):
+            config_page = main_win.pages.get("follow_up_config")
+            if config_page and hasattr(main_win, "stacked"):
+                main_win.stacked.setCurrentWidget(config_page)
 
     def _popular_tabela(self):
         self.tabela.setVisible(True)
@@ -151,14 +339,53 @@ class FollowUpPage(QWidget):
                     continue
             row = self.tabela.rowCount()
             self.tabela.insertRow(row)
+            linha_vermelha = self._linha_deve_ficar_vermelha(item)
             for col, chave in enumerate(self.COLUNAS):
                 chave_dado = "N do pedido" if chave == "N pedido" else chave
                 valor = str(item.get(chave_dado, ""))
                 cell = QTableWidgetItem(valor)
                 cell.setFlags(cell.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                if linha_vermelha:
+                    cell.setData(Qt.ItemDataRole.BackgroundRole, QBrush(QColor("#dc2626")))
+                    cell.setData(Qt.ItemDataRole.ForegroundRole, QBrush(QColor("#ffffff")))
                 self.tabela.setItem(row, col, cell)
         self.tabela.blockSignals(False)
         self.label_contador.setText(f"{self.tabela.rowCount()} itens")
+
+    def _linha_deve_ficar_vermelha(self, item):
+        import config
+        from datetime import datetime
+
+        fornecedor = str(item.get("Fornecedor", "")).strip()
+        if not fornecedor:
+            return False
+
+        config_follow_up = config.obter_config_follow_up()
+        fornecedor_normalizado = fornecedor.casefold()
+
+        def fornecedor_na_lista(categoria):
+            return any(
+                fornecedor_normalizado.startswith(nome.casefold().strip())
+                for nome in config_follow_up[categoria]
+                if nome.strip()
+            )
+
+        data_prog = str(item.get("Data prog", "")).strip()
+        if not data_prog:
+            return fornecedor_na_lista("sem_previsao")
+
+        try:
+            formato = "%d/%m/%y" if len(data_prog.split("/")[-1]) == 2 else "%d/%m/%Y"
+            data = datetime.strptime(data_prog, formato)
+        except (ValueError, IndexError):
+            return fornecedor_na_lista("sem_previsao")
+
+        dias = (datetime.now() - data).days
+        if dias > 30 and fornecedor_na_lista("30_dias"):
+            return True
+        if dias > 15 and fornecedor_na_lista("15_dias"):
+            return True
+        return False
 
     def atualizar_dados(self, dados):
         import copy
@@ -175,13 +402,18 @@ class FollowUpPage(QWidget):
                         if nome:
                             pc = nome.split(" ")[0].strip()
                             dpp = item.get("dpp", "").strip()
-                            if dpp:
-                                dpp_map[pc] = dpp
+                            data_dpp = item.get("data dpp", "").strip()
+                            if dpp or data_dpp:
+                                dpp_map[pc] = {
+                                    "dpp": dpp,
+                                    "data_dpp": data_dpp,
+                                }
                     
                     for item in self.dados:
                         n_pedido = item.get("N do pedido", "").strip()
                         if n_pedido and n_pedido in dpp_map:
-                            item["DPP"] = dpp_map[n_pedido]
+                            item["DPP"] = dpp_map[n_pedido]["dpp"]
+                            item["Data DPP"] = dpp_map[n_pedido]["data_dpp"]
         except Exception:
             pass
 

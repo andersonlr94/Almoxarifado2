@@ -1222,6 +1222,8 @@ class ControlePedidosPage(QWidget):
                     novo_item[ch] = valor
                 novo_item["cor"] = ""
                 novo_item["status"] = "Em andamento"
+                if novo_item.get("dpp", "").strip():
+                    novo_item["data dpp"] = datetime.now().strftime("%d/%m/%Y")
                 self.dados.append(novo_item)
                 novo_idx = len(self.dados) - 1
                 if chave == "requisicao" and sem_filtro and row > 0:
@@ -1265,6 +1267,11 @@ class ControlePedidosPage(QWidget):
                 self.tabela.blockSignals(False)
                 valor = valor_upper
         self.dados[idx][chave] = valor
+        if chave == "dpp":
+            if valor.strip():
+                self.dados[idx]["data dpp"] = datetime.now().strftime("%d/%m/%Y")
+            else:
+                self.dados[idx].pop("data dpp", None)
         if chave == "requisicao" and not old_val and valor.strip() and sem_filtro and idx > 0:
             self._auto_preencher_nome(row, " | Capex")
             QTimer.singleShot(0, lambda r=row: self.tabela.setCurrentCell(r, 1))
