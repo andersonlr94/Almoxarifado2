@@ -346,8 +346,8 @@ class FollowUpPage(QWidget):
                 cell = QTableWidgetItem(valor)
                 cell.setFlags(cell.flags() & ~Qt.ItemFlag.ItemIsEditable)
                 if linha_vermelha:
-                    cell.setData(Qt.ItemDataRole.BackgroundRole, QBrush(QColor("#dc2626")))
-                    cell.setData(Qt.ItemDataRole.ForegroundRole, QBrush(QColor("#ffffff")))
+                    cell.setData(Qt.ItemDataRole.BackgroundRole, QBrush(QColor("#fecaca")))
+                    cell.setData(Qt.ItemDataRole.ForegroundRole, QBrush(QColor("#991b1b")))
                 self.tabela.setItem(row, col, cell)
         self.tabela.blockSignals(False)
         self.label_contador.setText(f"{self.tabela.rowCount()} itens")

@@ -542,7 +542,7 @@ class DigitarAEPage(QWidget):
             enter(9)
 
             digitar_texto("01.999.00")
-            enter(3)
+            enter(4)
 
     def eventFilter(self, obj, event):
         if obj == self.campo_anotacoes and event.type() == QEvent.Type.FocusOut:
