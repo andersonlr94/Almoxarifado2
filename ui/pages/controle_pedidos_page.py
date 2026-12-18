@@ -41,15 +41,20 @@ class EditorDelegate(QStyledItemDelegate):
 
     def paint(self, painter, option, index):
         self.initStyleOption(option, index)
+        if index.column() == 1:
+            option.textElideMode = Qt.TextElideMode.ElideNone
         bg = index.data(Qt.BackgroundRole)
+        hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
         if bg is not None:
             painter.save()
             painter.fillRect(option.rect, QBrush(bg) if not isinstance(bg, QBrush) else bg)
             painter.restore()
+            option.state &= ~QStyle.StateFlag.State_Selected
+            option.state &= ~QStyle.StateFlag.State_MouseOver
             option.palette.setColor(QPalette.ColorRole.Highlight, Qt.GlobalColor.transparent)
             option.palette.setColor(QPalette.ColorRole.Base, Qt.GlobalColor.transparent)
         super().paint(painter, option, index)
-        if index.column() == 4 and option.state & QStyle.StateFlag.State_MouseOver and bg is not None:
+        if index.column() == 4 and hovered and bg is not None:
             brush = bg if isinstance(bg, QBrush) else QBrush(bg)
             cor = brush.color()
             if cor.alpha() > 0:
@@ -456,6 +461,8 @@ class ControlePedidosPage(QWidget):
 
         self.tabela = QTableWidget(0, len(self.COLUNAS))
         self.tabela.setObjectName("tabelaControle")
+        self.tabela.setTextElideMode(Qt.TextElideMode.ElideNone)
+        self.tabela.setWordWrap(False)
         self.tabela.setStyleSheet("""
             QTableWidget#tabelaControle {
                 background-color: #ffffff;
